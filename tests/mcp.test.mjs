@@ -53,6 +53,10 @@ test('real stdio lifecycle, protocol errors and tool boundaries', { timeout: 300
   const { tools } = await rpc('tools/list');
   assert.deepEqual(tools.map(t => t.name), ['table_rescue_preview', 'table_rescue_full']);
   assert.ok(tools.every(t => t.inputSchema.type === 'object'));
+  assert.ok(tools.every(t => !('oneOf' in t.inputSchema) && !('anyOf' in t.inputSchema) && !('allOf' in t.inputSchema)));
+  assert.equal(tools[0].annotations?.readOnlyHint, true);
+  assert.equal(tools[1].inputSchema.properties.owner_consent.additionalProperties, false);
+  assert.equal(tools[1].inputSchema.properties.owner_consent.properties.scope.type, 'string');
   await rpc('unknown', {}, -32601);
   await rpc('tools/call', { name: 'unknown', arguments: {} }, -32602);
   const [a, b] = tools.map(t => t.name);
