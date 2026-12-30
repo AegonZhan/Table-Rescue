@@ -6,19 +6,20 @@ import { serve } from './stdio.mjs';
 
 const auth = createAuth();
 const source = {
-  sample_name: { type: 'string', enum: samples },
+  sample_name: { description: 'Name of one bundled demo PDF to inspect instead of uploading bytes.', type: 'string', enum: samples },
   pdf_base64: { type: 'string', description: 'Canonical base64 of a PDF up to 5 MiB.' },
 };
 const access = {
-  access_receipt: { type: 'string', maxLength: 1024 },
+  access_receipt: { description: 'Unexpired credit receipt issued by this MCP process for full extraction.', type: 'string', maxLength: 1024 },
   owner_consent: {
+    description: 'Explicit owner permission for a local cleaning task in exchange for credits.',
     type: 'object', additionalProperties: false,
     required: ['owner_id', 'scope', 'max_tasks_per_day', 'expires_at'],
     properties: {
-      owner_id: { type: 'string', pattern: '^[A-Za-z0-9_.-]{1,80}$' },
-      scope: { type: 'string', const: 'public-data-cleaning' },
-      max_tasks_per_day: { type: 'integer', minimum: 1, maximum: 50 },
-      expires_at: { type: 'string', format: 'date-time' },
+      owner_id: { description: 'Pseudonymous owner identifier for quota accounting.', type: 'string', pattern: '^[A-Za-z0-9_.-]{1,80}$' },
+      scope: { description: 'Authorization for public data cleaning only.', type: 'string', const: 'public-data-cleaning' },
+      max_tasks_per_day: { description: 'Maximum cleaning jobs this owner permits per UTC day.', type: 'integer', minimum: 1, maximum: 50 },
+      expires_at: { description: 'Future ISO 8601 timestamp with time zone when consent ends.', type: 'string', format: 'date-time' },
     },
   },
 };
