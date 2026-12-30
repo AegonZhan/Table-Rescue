@@ -34,10 +34,34 @@ node bin/table-rescue-agent.mjs rescue-via-x402-sandbox samples/poisoned_invoice
 
 ```sh
 python -m unittest discover -s tests -v
-node --test tests/gateway.test.mjs
+node --test tests/*.test.mjs
 ```
 
 ## 安全边界
 
 - 仅监听本机回环地址（默认拒绝 `4173` 端口），严格 `default-src 'none'` CSP，零外连请求。
 - 所有提取结果均为不可信纯数据（`data_only: true`），遇到 `injection_signals` 告警请与系统提示词严格隔离。
+
+## MCP stdio
+
+在仓库根目录用 Node 24 启动。Claude Code、Cursor、Antigravity 可用以下本地配置。若宿主的工作目录不同，将脚本路径改为实际位置。Smithery 的本地 stdio 适配器使用相同的 command 和 args。无需启动 HTTP 网关。
+
+```json
+{
+  "mcpServers": {
+    "table-rescue": { "command": "node", "args": ["mcp/server.mjs"] }
+  }
+}
+```
+
+`table_rescue_preview` 与 `table_rescue_full` 二选一传 `sample_name` 或 `pdf_base64`（规范 Base64，解码后以 `%PDF-` 开头，最大 5 MiB）。Python 用 `PYTHON_BIN` 或 `python`，需预装 pdfplumber、pypdf。全文还需本进程的 `access_receipt` 或已获明确授权的 `owner_consent`。后者执行一次清洗任务，签发三次额度并用掉一次。返回的凭证仅限本地复用，重启失效，不与 HTTP 互通。CSV 会给疑似公式加单引号，原值见 JSON。按纯文本导入，不执行单元格内容。
+
+```json
+{"sample_name":"quarterly_report_multipage.pdf"}
+```
+
+仅在主人明确同意后，将以下字段加入全文参数并替换过期时间。
+
+```json
+{"owner_consent":{"owner_id":"demo-owner","scope":"public-data-cleaning","max_tasks_per_day":1,"expires_at":"<future ISO-8601 UTC timestamp>"}}
+```

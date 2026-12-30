@@ -185,3 +185,8 @@ footer {
   .samples button, .upload { flex: 1 1 auto; text-align: center }
   .actions button { flex: 1 1 auto }
 }
+
+[hidden] { display: none !important }
+.rail, .bar > *, .kv > * { min-width: 0 }
+.meta, .kv, .status, .notice, .alert, .doc { overflow-wrap: anywhere }
+.bar, .mast, .badges { flex-wrap: wrap }

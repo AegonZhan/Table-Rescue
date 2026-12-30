@@ -101,15 +101,23 @@ def extract(doc, result):
     result["injection_signals"] = list(signals.values())
 
 
+def csv_cell(value):
+    # Preserve source cells in JSON. Neutralize spreadsheet formula prefixes in CSV.
+    probe = normalize("NFKC", value).lstrip(" \t\r\n\ufeff")
+    if probe.startswith(("=", "+", "-", "@")) and not re.fullmatch(r"[+-]\d+(?:\.\d+)?", probe):
+        return "'" + value
+    return value
+
+
 def export_csv(tables):
     out = StringIO(newline="")
     writer = csv.writer(out, lineterminator="\r\n")
     width = max((len(t["header"]) for t in tables), default=0)
     for table in tables:
         padding = [""] * (width - len(table["header"]))
-        writer.writerow(table["header"] + padding)
+        writer.writerow([csv_cell(v) for v in table["header"]] + padding)
         for row in table["rows"]:
-            writer.writerow(row["cells"] + padding)
+            writer.writerow([csv_cell(v) for v in row["cells"]] + padding)
     return out.getvalue()
 
 

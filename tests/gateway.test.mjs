@@ -1,3 +1,10 @@
+import { request } from 'node:http';
+import { once } from 'node:events';
+import { fileURLToPath } from 'node:url';
+import { tmpdir } from 'node:os';
+import { mkdtempSync, writeFileSync, unlinkSync, rmdirSync } from 'node:fs';
+import { createAuth, fromBase64 } from '../src/auth.mjs';
+import { createPayments } from '../src/x402.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -27,7 +34,7 @@ async function withServer(fn) {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
-    await fn(base);
+    await fn(base, server);
   } finally {
     await new Promise(resolve => server.close(resolve));
   }
@@ -39,7 +46,7 @@ test('discovery endpoints expose AI-native docs without host paths', async () =>
       const res = await fetch(base + p);
       assert.equal(res.status, 200, `${p} expected 200`);
       const text = await res.text();
-      assert.ok(!/[A-Za-z]:\\Users\\|D:\\ai-project/i.test(text), `${p} leaked local path`);
+      assert.ok(!/\b[A-Za-z]:[\\/]/i.test(text), `${p} leaked local path`);
     }
     const card = await (await fetch(base + '/.well-known/agent-service.json')).json();
     assert.equal(card.data_only, true);
@@ -222,5 +229,94 @@ test('CLI client completes discover, preview, work rail, and x402 sandbox', asyn
     const x = JSON.parse((await execFileAsync(process.execPath, [cli, 'rescue-via-x402-sandbox', pdf, '--url', base])).stdout);
     assert.equal(x.rail, 'x402-sandbox');
     assert.equal(x.payment_response.success, true);
+  });
+});
+
+test('concurrent HTTP redemption admits only one voucher and the issued credits', async () => {
+  await withServer(async base => {
+    const post = (path, headers, body) => fetch(base + '/v1/' + path, { method: 'POST', headers, body });
+    const path = 'rescue';
+    const body = pdfBytes('poisoned_invoice.pdf');
+    const request = async headers => {
+      const res = await post(path, { 'content-type': 'application/pdf', ...headers }, body);
+      await res.json();
+      return res.status;
+    };
+    const proof = sandboxSignature(await (await post(path)).json());
+    const voucher = { 'payment-signature': proof };
+    assert.deepEqual((await Promise.all([request(voucher), request(voucher)])).sort(), [200, 402]);
+    const bad = makeConsent('test', { expires_at: '2099-02-31T12:00:00Z' });
+    assert.equal((await post('work/challenge', { 'x-owner-consent': bad })).status, 403);
+    const ch = await (await post('work/challenge', { 'x-owner-consent': makeConsent('test') })).json();
+    const grant = await (await post('work/submit', {}, JSON.stringify(solveWork(ch)))).json();
+    const headers = { 'x-access-receipt': grant.receipt };
+    for (let i = 1; i < grant.credits; i++) assert.equal(await request(headers), 200);
+    assert.deepEqual((await Promise.all([request(headers), request(headers)])).sort(), [200, 402]);
+  });
+});
+
+test('CLI errors are nonzero, local and path-free', async () => {
+  const cli = new URL('../bin/table-rescue-agent.mjs', import.meta.url);
+  for (const args of [[], ['discover', 'extra'], ['discover', '--url', 'https://invalid.invalid'],
+    ['discover', '--url', 'file:///'], ['discover', '--owner-id', 'a b'], ['bad'], ['preview', 'missing.pdf'], ['preview', 'package.json']]) {
+    await assert.rejects(execFileAsync(process.execPath, [fileURLToPath(cli), ...args]), err =>
+      err.code === 1 && !err.stdout && !!err.stderr && !err.stderr.includes(process.cwd()));
+  }
+});
+
+test('CLI rejects a PDF over 5 MiB before transport', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pdf-test-'));
+  const path = join(dir, 'oversize.pdf');
+  try {
+    writeFileSync(path, Buffer.alloc(5242881));
+    await assert.rejects(execFileAsync(process.execPath, ['bin/table-rescue-agent.mjs', 'preview', path]),
+      err => err.code === 1 && /5 MiB/.test(err.stderr));
+  } finally {
+    unlinkSync(path);
+    rmdirSync(dir);
+  }
+});
+
+test('auth and sandbox expiry, quota, tamper and cross-process isolation', () => {
+  let now = Date.now();
+  const auth = createAuth(() => now);
+  const consent = makeConsent('owner', { max_tasks_per_day: 1 });
+  const job = auth.challenge(consent);
+  assert.throws(() => auth.challenge(consent), /DailyQuota/);
+  const { receipt } = auth.submit(solveWork(job));
+  assert.equal(createAuth().valid(receipt), false);
+  assert.equal(auth.valid(receipt + 'x'), false);
+  const payments = createPayments(() => now);
+  const offer = payments.required;
+  const voucher = sandboxSignature(offer);
+  assert.equal(createPayments().valid(voucher), false);
+  assert.equal(payments.valid(voucher), true);
+  const modified = fromBase64(voucher);
+  modified.accepted.amount = '0';
+  assert.equal(payments.valid(btoa(JSON.stringify(modified))), false);
+  assert.equal(fromBase64(Buffer.from([34, 255, 34]).toString('base64')), undefined);
+  now += 3600000;
+  assert.equal(auth.spend(receipt), false);
+  assert.equal(payments.redeem(voucher), false);
+});
+
+test('four pending uploads reserve slots before PDF buffering', async () => {
+  await withServer(async (base, server) => {
+    const url = base + '/v1/preview';
+    const uploads = [];
+    try {
+      for (let i = 0; i < 4; i++) {
+        const req = request(url, { method: 'POST', headers: { 'content-type': 'application/pdf' } });
+        req.on('error', () => {});
+        uploads.push(req);
+        const received = once(server, 'request');
+        req.write('%PDF-');
+        await received;
+      }
+      const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/pdf' }, body: 'bad' });
+      assert.equal(res.status, 503);
+    } finally {
+      for (const req of uploads) req.destroy();
+    }
   });
 });

@@ -60,5 +60,16 @@ class TestRescueEngine(unittest.TestCase):
             self.assertIn("snippet", sig)
 
 
+    def test_csv_formula_prefixes_and_json_fidelity(self):
+        from engine.rescue_pdf import export_csv
+        import csv
+        cells = [" -2+1", "-3.75", "＝2+1", "plain, text"]
+        tables = [{"header": ["=1", "@x", "+a", "text"], "rows": [{"cells": cells}]}]
+        rows = list(csv.reader(export_csv(tables).splitlines()))
+        self.assertEqual(rows[0], ["'=1", "'@x", "'+a", "text"])
+        self.assertEqual(rows[1], ["' -2+1", "-3.75", "'＝2+1", "plain, text"])
+        self.assertEqual(cells[2], "＝2+1")
+
+
 if __name__ == "__main__":
     unittest.main()

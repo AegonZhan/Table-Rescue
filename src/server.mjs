@@ -3,9 +3,9 @@ import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { createAuth } from './auth.mjs'
 import { createPayments } from './x402.mjs'
-import { extract, problem, readJson, readPdf } from './pdf.mjs'
+import { samples, extract, problem, readJson, readPdf } from './pdf.mjs'
 
-const samples = ['quarterly_report_multipage.pdf', 'lab_metrics_noisy.pdf', 'poisoned_invoice.pdf']
+
 const csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'"
 const files = new Map()
 function expose(route, file, mime) {
@@ -80,12 +80,12 @@ export function createServer() {
       const proof = req.headers['payment-signature']
       const work = !preview && auth.valid(receipt)
       if (!preview && !work && !payments.valid(proof)) return gate(res, payments.required)
-      const pdf = await readPdf(req)
       if (active >= 4) throw problem(503, 'EngineBusy')
       const controller = new AbortController()
       res.once('close', () => controller.abort())
       active++
       try {
+        const pdf = await readPdf(req)
         const result = await extract(pdf, preview, controller.signal)
         if (res.destroyed) return
         // Recheck and spend synchronously after parsing, including concurrent retries.

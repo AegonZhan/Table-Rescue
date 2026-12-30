@@ -21,13 +21,34 @@ function el(tag, text = '', className = '') {
   return node;
 }
 
-function setStatus(msg, bad = false, pair = null) {
+function setStatus(pair, bad = false) {
   lastStatusPair = pair;
-  $('status').textContent = msg;
+  $('status').textContent = t(...pair);
   $('status').classList.toggle('bad', bad);
 }
 
+function clearView(changeInput = false) {
+  lastOffer = null;
+  $('gatePanel').hidden = true;
+  $('x402Offer').textContent = '';
+  $('resultPanel').hidden = true;
+  $('consent').checked = false;
+  if (changeInput) activeReceipt = null;
+  lastResult = lastModePair = lastReceiptPair = null;
+  $('receiptPanel').hidden = true;
+  $('grantBadge').textContent = '';
+  $('receiptInfo').replaceChildren();
+  $('tablesOut').replaceChildren();
+  $('dlJson').disabled = $('dlCsv').disabled = true;
+}
+
+$('ownerId').oninput = () => {
+  activeReceipt = null;
+  $('consent').checked = false;
+};
+
 function setBusy(flag) {
+  for (const node of document.querySelectorAll('[data-sample], #file, #ownerId, #consent')) node.disabled = flag;
   busy = flag;
   for (const id of ['btnPreview', 'btnRescue', 'btnWork', 'btnX402']) {
     $(id).disabled = flag || !currentPdf;
@@ -40,28 +61,39 @@ function markActiveSample(name) {
   }
 }
 
-async function loadSample(name) {
-  setStatus(t('Loading sample…', '正在载入样本…'));
-  const res = await fetch('/samples/' + encodeURIComponent(name));
-  if (!res.ok) throw new Error('SampleLoadFailed');
-  currentPdf = new Uint8Array(await res.arrayBuffer());
-  currentName = name;
-  markActiveSample(name);
-  $('pdfMeta').textContent = `${name} · ${(currentPdf.byteLength / 1024).toFixed(1)} KiB`;
-  $('gatePanel').hidden = true;
-  $('resultPanel').hidden = true;
-  $('receiptPanel').hidden = true;
-  setStatus(t('Ready.', '已就绪。'));
-  setBusy(false);
+async function loadPdf(name, file) {
+  if (busy) return;
+  setBusy(true);
+  clearView(true);
+  currentPdf = null;
+  markActiveSample('');
+  $('pdfMeta').textContent = '';
+  setStatus(['Loading PDF…', '正在载入 PDF…']);
+  try {
+    if (file && file.size > 5 * 1024 * 1024) throw new Error('PDF > 5 MiB');
+    const source = file || await fetch('/samples/' + encodeURIComponent(name));
+    if (!file && !source.ok) throw new Error('SampleLoadFailed');
+    const bytes = new Uint8Array(await source.arrayBuffer());
+    if (String.fromCharCode(...bytes.subarray(0, 5)) !== '%PDF-') throw new Error('InvalidPDF');
+    currentPdf = bytes;
+    currentName = name;
+    markActiveSample(file ? '' : name);
+    $('pdfMeta').textContent = name + ' · ' + (bytes.length / 1024).toFixed(1) + ' KiB';
+    setStatus(['Ready.', '已就绪。']);
+  } catch (err) {
+    setStatus(['Load failed: ' + err.message, '载入失败：' + err.message], true);
+  } finally {
+    setBusy(false);
+  }
 }
 
-function renderResult(data, modeLabel, receiptSummary = null, modePair = null, receiptPair = null) {
+function renderResult(data, modePair, receiptPair) {
   lastResult = data;
-  if (modePair) lastModePair = modePair;
-  if (receiptPair !== undefined) lastReceiptPair = receiptPair;
+  lastModePair = modePair;
+  lastReceiptPair = receiptPair;
   $('receiptPanel').hidden = false;
-  $('grantBadge').textContent = modePair ? t(...modePair) : modeLabel;
-
+  $('grantBadge').textContent = t(...modePair);
+  $('dlJson').disabled = false;
   const kv = $('receiptInfo');
   kv.replaceChildren(
     el('span', `SHA-256: ${data.source_sha256.slice(0, 16)}…`),
@@ -70,7 +102,7 @@ function renderResult(data, modeLabel, receiptSummary = null, modePair = null, r
     el('span', t(`Cross-page: ${data.cross_page ? 'yes' : 'no'}`, `跨页合并: ${data.cross_page ? '是' : '否'}`)),
     el('span', `data_only: ${String(data.data_only)}`)
   );
-  if (receiptSummary) kv.append(el('span', receiptSummary));
+  if (receiptPair) kv.append(el('span', t(...receiptPair)));
 
   const inj = $('injectionBox');
   if (data.injection_signals?.length) {
@@ -142,8 +174,9 @@ function renderResult(data, modeLabel, receiptSummary = null, modePair = null, r
 
 async function runPreview() {
   if (!currentPdf || busy) return;
+  clearView();
   setBusy(true);
-  setStatus(t('Running free preview…', '正在免费预览…'));
+  setStatus(['Running free preview…', '正在免费预览…']);
   try {
     const res = await fetch('/v1/preview', {
       method: 'POST',
@@ -153,22 +186,23 @@ async function runPreview() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
     renderResult(
-      data, '', '',
+      data,
       ['FREE PREVIEW', '免费预览'],
       [`Est. full: ${data.estimated_full_bytes} B`, `预计全文: ${data.estimated_full_bytes} B`]
     );
-    setStatus(t('Preview complete (free).', '免费预览完成。'), false, ['Preview complete (free).', '免费预览完成。']);
+    setStatus(['Preview complete (free).', '免费预览完成。']);
   } catch (err) {
-    setStatus(t('Preview error: ', '预览失败：') + err.message, true);
+    setStatus(['Preview error: ' + err.message, '预览失败：' + err.message], true);
   } finally {
     setBusy(false);
   }
 }
 
-async function runRescue(headers = {}, label = '') {
+async function runRescue(headers = {}, label = null) {
   if (!currentPdf || busy) return;
+  clearView();
   setBusy(true);
-  setStatus(t('Requesting full rescue…', '正在请求全文救援…'));
+  setStatus(['Requesting full rescue…', '正在请求全文救援…']);
   try {
     const res = await fetch('/v1/rescue', {
       method: 'POST',
@@ -177,6 +211,7 @@ async function runRescue(headers = {}, label = '') {
     });
     const data = await res.json();
     if (res.status === 402) {
+      activeReceipt = null;
       lastOffer = JSON.parse(atob(res.headers.get('PAYMENT-REQUIRED')));
       $('x402Offer').textContent = JSON.stringify({
         x402Version: lastOffer.x402Version,
@@ -184,19 +219,19 @@ async function runRescue(headers = {}, label = '') {
         accepts: lastOffer.accepts,
       }, null, 2);
       $('gatePanel').hidden = false;
-      setStatus(t('HTTP 402 Payment Required — choose Rail A or Rail B below.', '返回 HTTP 402：请在下方选择轨 A 或轨 B 通行证。'), true);
+      setStatus(['HTTP 402 Payment Required — choose Rail A or Rail B below.', '返回 HTTP 402：请在下方选择轨 A 或轨 B 通行证。'], true);
       return;
     }
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
     const payResp = res.headers.get('PAYMENT-RESPONSE');
     const extraPair = payResp
       ? ['x402 sandbox settled (0 real funds)', 'x402 沙盒已回执（零真钱）']
-      : (label ? [label, label] : null);
-    renderResult(data, '', '', ['FULL RESCUE', '完整救援'], extraPair);
+      : (label ?? ['Session receipt', '本次会话凭证']);
+    renderResult(data, ['FULL RESCUE', '完整救援'], extraPair);
     $('gatePanel').hidden = true;
-    setStatus(t('Full rescue unlocked!', '全文救援已解锁！'), false, ['Full rescue unlocked!', '全文救援已解锁！']);
+    setStatus(['Full rescue unlocked!', '全文救援已解锁！']);
   } catch (err) {
-    setStatus(t('Rescue error: ', '救援失败：') + err.message, true);
+    setStatus(['Rescue error: ' + err.message, '救援失败：' + err.message], true);
   } finally {
     setBusy(false);
   }
@@ -205,9 +240,10 @@ async function runRescue(headers = {}, label = '') {
 async function runWorkRail() {
   if (!currentPdf || busy) return;
   if (!$('consent').checked) {
-    setStatus(t('Check owner consent first (no silent compute use).', '请先勾选主人授权（禁止未经授权使用算力）。'), true);
+    setStatus(['Check owner consent first (no silent compute use).', '请先勾选主人授权（禁止未经授权使用算力）。'], true);
     return;
   }
+  $('consent').checked = false;
   const ownerId = $('ownerId').value.trim() || 'demo-owner';
   const consent = {
     owner_id: ownerId,
@@ -216,7 +252,7 @@ async function runWorkRail() {
     expires_at: new Date(Date.now() + 3_600_000).toISOString(),
   };
   setBusy(true);
-  setStatus(t('Requesting microtask challenge…', '正在领取合规微任务…'));
+  setStatus(['Requesting microtask challenge…', '正在领取合规微任务…']);
   try {
     const chRes = await fetch('/v1/work/challenge', {
       method: 'POST',
@@ -238,21 +274,26 @@ async function runWorkRail() {
     setBusy(false);
     await runRescue(
       { 'X-Access-Receipt': activeReceipt },
-      t(`Receipt OK · ${grant.credits} credits · rep ${grant.reputation}`, `凭证有效 · ${grant.credits} 额度 · 信誉 ${grant.reputation}`)
+      [`Granted ${grant.credits} credits · rep ${grant.reputation}`, `已签发 ${grant.credits} 额度 · 信誉 ${grant.reputation}`]
     );
   } catch (err) {
-    setStatus(t('Work rail error: ', '微任务通道失败：') + err.message, true);
+    setStatus(['Work rail error: ' + err.message, '微任务通道失败：' + err.message], true);
     setBusy(false);
   }
 }
 
 async function runX402Rail() {
   if (!lastOffer) {
-    setStatus(t('Trigger HTTP 402 first.', '请先请求全文触发 HTTP 402。'), true);
+    setStatus(['Trigger HTTP 402 first.', '请先请求全文触发 HTTP 402。'], true);
     return;
   }
   const sig = sandboxSignature(lastOffer);
   await runRescue({ 'PAYMENT-SIGNATURE': sig });
+}
+
+function safeStem(name) {
+  const stem = name.normalize('NFKC').replace(/\.pdf$/i, '').replace(/[^\p{L}\p{N}_-]+/gu, '_');
+  return !stem || /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(stem) ? 'table' : Array.from(stem).slice(0, 48).join('');
 }
 
 function downloadFile(content, filename, mime) {
@@ -267,26 +308,17 @@ $('btnPreview').onclick = runPreview;
 $('btnRescue').onclick = () => runRescue(activeReceipt ? { 'X-Access-Receipt': activeReceipt } : {});
 $('btnWork').onclick = runWorkRail;
 $('btnX402').onclick = runX402Rail;
-$('dlJson').onclick = () => lastResult && downloadFile(JSON.stringify(lastResult, null, 2), currentName.replace(/\.pdf$/i, '') + '.rescue.json', 'application/json');
-$('dlCsv').onclick = () => lastResult?.csv && downloadFile(lastResult.csv, currentName.replace(/\.pdf$/i, '') + '.csv', 'text/csv');
+$('dlJson').onclick = () => lastResult && downloadFile(JSON.stringify(lastResult, null, 2), safeStem(currentName) + '.rescue.json', 'application/json');
+$('dlCsv').onclick = () => lastResult?.csv && downloadFile(lastResult.csv, safeStem(currentName) + '.csv', 'text/csv');
 
 for (const btn of document.querySelectorAll('[data-sample]')) {
-  btn.onclick = () => loadSample(btn.dataset.sample).catch(e => setStatus(e.message, true));
+  btn.onclick = () => loadPdf(btn.dataset.sample);
 }
 
-$('file').onchange = async e => {
+$('file').onchange = e => {
   const file = e.target.files[0];
   e.target.value = '';
-  if (!file) return;
-  currentPdf = new Uint8Array(await file.arrayBuffer());
-  currentName = file.name;
-  markActiveSample('');
-  $('pdfMeta').textContent = `${file.name} · ${(file.size / 1024).toFixed(1)} KiB`;
-  $('gatePanel').hidden = true;
-  $('resultPanel').hidden = true;
-  $('receiptPanel').hidden = true;
-  setStatus(t('Local PDF loaded.', '已载入本地 PDF。'));
-  setBusy(false);
+  if (file) loadPdf(file.name, file);
 };
 
 $('lang').onclick = () => {
@@ -297,18 +329,11 @@ $('lang').onclick = () => {
     node.textContent = t(node.dataset.en, node.dataset.zh);
   }
   if (lastResult) {
-    renderResult(
-      lastResult,
-      $('grantBadge').textContent,
-      lastReceiptPair ? t(...lastReceiptPair) : null,
-      lastModePair,
-      lastReceiptPair
-    );
+    renderResult(lastResult, lastModePair, lastReceiptPair);
   }
   if (lastStatusPair) {
     $('status').textContent = t(...lastStatusPair);
   }
 };
 
-setBusy(true);
-loadSample('quarterly_report_multipage.pdf').catch(e => setStatus(e.message, true));
+loadPdf('quarterly_report_multipage.pdf');

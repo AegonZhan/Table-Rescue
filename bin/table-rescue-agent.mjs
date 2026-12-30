@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { readFileSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
+import { MAX_PDF, validatePdf } from '../src/pdf.mjs';
 import { parseArgs } from 'node:util';
 import { solveWork, sandboxSignature } from '../web/protocol.js';
 
@@ -13,14 +14,8 @@ function help() {
 Zero dependencies. Sandbox only (no real funds or private keys).`);
 }
 
-function cleanUrl(raw) {
-  const url = new URL(raw);
-  if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Invalid URL protocol');
-  return url.origin;
-}
-
 async function fetchJson(url, opts) {
-  const res = await fetch(url, opts);
+  const res = await fetch(url, { ...opts, redirect: 'error', signal: AbortSignal.timeout(30000) });
   const body = await res.json();
   return { res, body };
 }
@@ -34,9 +29,17 @@ async function main() {
       'owner-id': { type: 'string', default: 'demo-owner' },
     },
   });
-  if (values.help || !positionals.length) return help();
-  const base = cleanUrl(values.url);
+  if (values.help) return help();
   const cmd = positionals[0];
+  const commands = ['preview', 'rescue-via-work', 'rescue-via-x402-sandbox'];
+  if (cmd !== 'discover' && !commands.includes(cmd)) throw new Error('Missing or unknown command. Use --help.');
+  if (positionals.length !== (cmd === 'discover' ? 1 : 2)) throw new Error('Invalid arguments. Use --help.');
+  if (!/^[A-Za-z0-9_.-]{1,80}$/.test(values['owner-id'])) throw new Error('Invalid owner ID');
+  const url = new URL(values.url);
+  if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(url.hostname)
+      || url.port === '4173' || url.username || url.password || url.pathname !== '/' || url.search || url.hash)
+    throw new Error('Expected local HTTP gateway origin');
+  const base = url.origin;
 
   if (cmd === 'discover') {
     const { res, body } = await fetchJson(base + '/.well-known/agent-service.json');
@@ -46,8 +49,26 @@ async function main() {
   }
 
   const pdfPath = positionals[1];
-  if (!pdfPath) throw new Error('Missing PDF path');
-  const pdf = readFileSync(pdfPath);
+  let fd, pdf;
+  try {
+    fd = openSync(pdfPath, 'r');
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) throw new Error('Expected a PDF file');
+    if (stat.size > MAX_PDF) throw new Error('PDF exceeds 5 MiB');
+    pdf = Buffer.alloc(stat.size);
+    let offset = 0;
+    while (offset < pdf.length) {
+      const read = readSync(fd, pdf, offset, pdf.length - offset);
+      if (!read) throw new Error('Incomplete PDF');
+      offset += read;
+    }
+    validatePdf(pdf);
+  } catch (err) {
+    if (err.code) throw new Error('Cannot read PDF (' + err.code + ')');
+    throw err;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
 
   if (cmd === 'preview') {
     const { res, body } = await fetchJson(base + '/v1/preview', {
@@ -117,10 +138,9 @@ async function main() {
     return;
   }
 
-  throw new Error('Unknown command: ' + cmd);
 }
 
 main().catch(err => {
   console.error(err.message);
-  process.exit(1);
+  process.exitCode = 1;
 });
