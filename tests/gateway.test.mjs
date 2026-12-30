@@ -320,3 +320,16 @@ test('four pending uploads reserve slots before PDF buffering', async () => {
     }
   });
 });
+
+test('one active extraction per signed nonce, with retry after cancellation', () => {
+  const payments = createPayments();
+  const proof = sandboxSignature(payments.required);
+  const equivalent = btoa(JSON.stringify(fromBase64(proof), null, 2));
+  const release = payments.reserve(proof);
+  assert.equal(payments.reserve(equivalent), false);
+  release();
+  const retry = payments.reserve(equivalent);
+  assert.ok(payments.redeem(equivalent));
+  retry();
+  assert.equal(payments.reserve(proof), false);
+});

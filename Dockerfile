@@ -12,7 +12,8 @@ RUN python3 -m venv /opt/venv \
     && /opt/venv/bin/python -m pip install --no-cache-dir -r requirements.txt
 
 ENV PYTHON_BIN=/opt/venv/bin/python
-COPY --chown=node:node . /app
+COPY . /app
+RUN chmod -R a-w /app
 USER node
 
 RUN test -r mcp/server.mjs && test -w /tmp \

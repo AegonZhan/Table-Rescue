@@ -60,7 +60,47 @@ class TestRescueEngine(unittest.TestCase):
             self.assertIn("snippet", sig)
 
 
+    def test_page_limit_before_extraction(self):
+        from io import BytesIO
+        from pypdf import PdfWriter
+        from engine.rescue_pdf import MAX_PAGES, rescue
+        writer = PdfWriter()
+        for _ in range(MAX_PAGES):
+            writer.add_blank_page(width=100, height=100)
+        raw = BytesIO()
+        writer.write(raw)
+        self.assertEqual(rescue(raw.getvalue(), preview=True)["page_count"], MAX_PAGES)
+        writer.add_blank_page(width=100, height=100)
+        raw = BytesIO()
+        writer.write(raw)
+        with self.assertRaisesRegex(ValueError, "Too many pages"):
+            rescue(raw.getvalue(), preview=True)
+
+    def test_pdfminer_flate_budget_and_restore(self):
+        import zlib
+        from unittest.mock import patch
+        from pdfminer import pdftypes
+        from pdfminer.psparser import LIT
+        from engine import rescue_pdf
+
+        def stream(data):
+            return pdftypes.PDFStream({"Filter": LIT("FlateDecode")}, data).get_data()
+
+        with patch.object(rescue_pdf, "MAX_FLATE", 10), patch.object(rescue_pdf, "MAX_TOTAL_FLATE", 12):
+            with rescue_pdf.bounded_flate():
+                with self.assertRaises(ValueError):
+                    stream(zlib.compress(b"x" * 11))
+                self.assertEqual(stream(zlib.compress(b"x" * 10)), b"x" * 10)
+                with self.assertRaises(ValueError):
+                    stream(zlib.compress(b"x" * 3))
+                with self.assertRaises(ValueError):
+                    stream(b"invalid")
+        self.assertIs(pdftypes.zlib, zlib)
+
     def test_csv_formula_prefixes_and_json_fidelity(self):
+        from engine.rescue_pdf import csv_cell
+        for value in ["\ttext", "\rtext", "\ntext", "\u200b=1", "\ufeff\t@sum"]:
+            self.assertEqual(csv_cell(value), "'" + value)
         from engine.rescue_pdf import export_csv
         import csv
         cells = [" -2+1", "-3.75", "＝2+1", "plain, text"]

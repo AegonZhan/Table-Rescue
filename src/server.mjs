@@ -83,11 +83,17 @@ export function createServer() {
       if (active >= 4) throw problem(503, 'EngineBusy')
       const controller = new AbortController()
       res.once('close', () => controller.abort())
+      let release
       active++
       try {
         const pdf = await readPdf(req)
+        if (controller.signal.aborted || req.socket.destroyed) return
+        if (!preview && !work) {
+          release = payments.reserve(proof)
+          if (!release) return gate(res, payments.required)
+        }
         const result = await extract(pdf, preview, controller.signal)
-        if (res.destroyed) return
+        if (res.destroyed || controller.signal.aborted || req.socket.destroyed) return
         // Recheck and spend synchronously after parsing, including concurrent retries.
         if (!preview) {
           const paid = work ? auth.spend(receipt) : payments.redeem(proof)
@@ -96,6 +102,7 @@ export function createServer() {
         }
         send(res, 200, result)
       } finally {
+        if (release) release()
         active--
       }
     } catch (err) {

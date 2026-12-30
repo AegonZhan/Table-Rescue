@@ -57,7 +57,7 @@ Run with Node 24 from the repository root. Claude Code, Cursor and Antigravity c
 }
 ```
 
-`table_rescue_preview` and `table_rescue_full` take exactly one of `sample_name` and `pdf_base64` (canonical Base64, decoded `%PDF-`, max 5 MiB). Set `PYTHON_BIN` or use `python` with pdfplumber and pypdf already installed. Full extraction also requires a session `access_receipt` or explicitly authorized `owner_consent`. Consent runs one cleaning task and spends one of three credits. Keep the returned receipt local. It expires on restart and is separate from HTTP. CSV prefixes potential formulas with an apostrophe. JSON preserves the source. Import as plain text and never execute cell contents.
+`table_rescue_preview` and `table_rescue_full` take exactly one of `sample_name` and `pdf_base64` (canonical Base64, decoded `%PDF-`, max 5 MiB). Set `PYTHON_BIN` or use `python` with pdfplumber and pypdf already installed. Full extraction also requires a session `access_receipt` or explicitly authorized `owner_consent`. Consent runs one cleaning task and spends one of three credits. Keep the returned receipt local. It expires on restart and is separate from HTTP. Both preview and full extraction reject more than 200 pages. Flate decoding is limited to 32 MiB per stream and 64 MiB of decoding work per parser. CSV prefixes potential formulas with an apostrophe. JSON preserves the source. Import as plain text and never execute cell contents.
 
 ```json
 {"sample_name":"quarterly_report_multipage.pdf"}

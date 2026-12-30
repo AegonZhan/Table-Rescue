@@ -1,6 +1,7 @@
 """Offline extraction for ruled PDFs. Source strings are untrusted data."""
 import argparse
 import csv
+from contextlib import contextmanager
 from hashlib import sha256
 from io import BytesIO, StringIO
 import json
@@ -8,9 +9,47 @@ from pathlib import Path
 import re
 import sys
 from unicodedata import normalize
+import zlib
 
 import pdfplumber
-from pypdf import PdfReader
+from pdfminer import pdftypes
+from pypdf import PdfReader, apply_configuration
+
+
+MAX_PAGES = 200
+MAX_FLATE = 32 * 1024**2
+MAX_TOTAL_FLATE = 64 * 1024**2
+
+
+class FlateBudget:
+    # pdfminer normally retries malformed streams with an unbounded decoder.
+    error = zlib.error
+
+    def __init__(self):
+        self.remaining = MAX_TOTAL_FLATE
+
+    def decompress(self, data):
+        limit = min(MAX_FLATE, self.remaining)
+        decoder = zlib.decompressobj()
+        try:
+            decoded = decoder.decompress(data, limit + 1)
+        except zlib.error as exc:
+            raise ValueError("Invalid Flate stream") from exc
+        if len(decoded) > limit or not decoder.eof:
+            raise ValueError("Oversized or incomplete Flate stream")
+        self.remaining -= len(decoded)
+        return decoded
+
+
+@contextmanager
+def bounded_flate():
+    # One document per worker. Replace only pdfminer's local module binding.
+    original = pdftypes.zlib
+    pdftypes.zlib = FlateBudget()
+    try:
+        yield
+    finally:
+        pdftypes.zlib = original
 
 
 PATTERNS = (
@@ -104,7 +143,9 @@ def extract(doc, result):
 def csv_cell(value):
     # Preserve source cells in JSON. Neutralize spreadsheet formula prefixes in CSV.
     probe = normalize("NFKC", value).lstrip(" \t\r\n\ufeff")
-    if probe.startswith(("=", "+", "-", "@")) and not re.fullmatch(r"[+-]\d+(?:\.\d+)?", probe):
+    if value.startswith(("\t", "\r", "\n")) or (
+            re.match(r"^[\s\x00-\x1f\ufeff\u200b]*[=+\-@]", probe)
+            and not re.fullmatch(r"[+-]\d+(?:\.\d+)?", probe)):
         return "'" + value
     return value
 
@@ -135,11 +176,19 @@ def envelope(raw):
 
 def rescue(raw, preview=False):
     result = envelope(raw)
-    reader = PdfReader(BytesIO(raw))
-    if reader.is_encrypted:
-        raise ValueError("Encrypted PDF")
-    result["page_count"] = len(reader.pages)
-    with pdfplumber.open(BytesIO(raw)) as doc:
+    # The tree budget also counts internal nodes. Enforce the page limit separately.
+    with apply_configuration(page_tree_maximum_entries=MAX_PAGES * 4,
+                             zlib_maximum_output_length=MAX_FLATE,
+                             stream_decoding_work_maximum_length=MAX_TOTAL_FLATE):
+        reader = PdfReader(BytesIO(raw))
+        if reader.is_encrypted:
+            raise ValueError("Encrypted PDF")
+        result["page_count"] = len(reader.pages)
+        if result["page_count"] > MAX_PAGES:
+            raise ValueError("Too many pages")
+    with bounded_flate(), pdfplumber.open(BytesIO(raw), pages=range(1, MAX_PAGES + 2)) as doc:
+        if len(doc.pages) > MAX_PAGES:
+            raise ValueError("Too many pages")
         extract(doc, result)
     tables = result["tables"]
     result["table_count"] = len(tables)

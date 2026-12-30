@@ -54,7 +54,7 @@ node --test tests/*.test.mjs
 }
 ```
 
-`table_rescue_preview` 与 `table_rescue_full` 二选一传 `sample_name` 或 `pdf_base64`（规范 Base64，解码后以 `%PDF-` 开头，最大 5 MiB）。Python 用 `PYTHON_BIN` 或 `python`，需预装 pdfplumber、pypdf。全文还需本进程的 `access_receipt` 或已获明确授权的 `owner_consent`。后者执行一次清洗任务，签发三次额度并用掉一次。返回的凭证仅限本地复用，重启失效，不与 HTTP 互通。CSV 会给疑似公式加单引号，原值见 JSON。按纯文本导入，不执行单元格内容。
+`table_rescue_preview` 与 `table_rescue_full` 二选一传 `sample_name` 或 `pdf_base64`（规范 Base64，解码后以 `%PDF-` 开头，最大 5 MiB）。Python 用 `PYTHON_BIN` 或 `python`，需预装 pdfplumber、pypdf。全文还需本进程的 `access_receipt` 或已获明确授权的 `owner_consent`。后者执行一次清洗任务，签发三次额度并用掉一次。返回的凭证仅限本地复用，重启失效，不与 HTTP 互通。预览和全文均限 200 页，Flate 单流最多解压 32 MiB，每个解析器的累计解码预算为 64 MiB。CSV 会给疑似公式加单引号，原值见 JSON。按纯文本导入，不执行单元格内容。
 
 ```json
 {"sample_name":"quarterly_report_multipage.pdf"}

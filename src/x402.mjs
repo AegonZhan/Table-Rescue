@@ -16,6 +16,7 @@ const encode = data => Buffer.from(JSON.stringify(data)).toString('base64');
 export function createPayments(clock = Date.now) {
   const signer = createSigner();
   const used = new Map();
+  const pending = new Set();
   const claims = (nonce, expiry) => JSON.stringify([resource, price, nonce, expiry]);
 
   function required() {
@@ -37,7 +38,7 @@ export function createPayments(clock = Date.now) {
     if (typeof nonce !== 'string' || used.has(nonce)
         || !Number.isSafeInteger(expires_at) || expires_at <= now
         || !signer.verify(claims(nonce, expires_at), signature)) return false;
-    if (!redeem) return true;
+    if (!redeem) return nonce;
     for (const [id, deadline] of used) {
       if (deadline <= now) used.delete(id);
     }
@@ -51,7 +52,14 @@ export function createPayments(clock = Date.now) {
   }
   return {
     get required() { return required(); },
-    valid: header => check(header, false),
+    valid: header => Boolean(check(header, false)),
+    // Reserve the authenticated nonce, not the client-controlled JSON encoding.
+    reserve(header) {
+      const nonce = check(header, false);
+      if (!nonce || pending.has(nonce)) return false;
+      pending.add(nonce);
+      return () => pending.delete(nonce);
+    },
     redeem: header => check(header, true),
   };
 }
