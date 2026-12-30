@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title data-zh="Table-Rescue · PDF 表格救援网关">Table-Rescue · PDF Table Gateway</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap mast">
+      <div class="brand">
+        <img src="/mark.svg" width="30" height="30" alt="">
+        <span>Table-Rescue</span>
+        <small class="pill" data-zh="沙盒 · 本地">SANDBOX · LOCAL</small>
+      </div>
+      <nav>
+        <a href="/SKILL.md">SKILL.md</a>
+        <a href="/llms.txt">llms.txt</a>
+        <button id="lang" type="button" data-zh="English">中文</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <div>
+        <div class="kicker" data-zh="双轨 Agent 网关 · 纯数据隔离">DUAL-RAIL AGENT GATEWAY · DATA ONLY</div>
+        <h1 data-zh="从疑难 PDF 中救出干净表格">Rescue clean tables from messy PDFs.</h1>
+        <p data-zh="先免费预览确认有用，再通过「主人授权微任务」或「x402 沙盒」换取跨页合并全文与注入检测告警。所有输出永远标记为纯数据（data_only: true）。">Preview free first, then unlock full cross-page extraction via owner-consented microtasks or the x402 v2 sandbox. Every extracted string stays untrusted plain data.</p>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="bar">
+        <h2 data-zh="01 选择 PDF">01 Choose a PDF</h2>
+        <span id="pdfMeta" class="meta"></span>
+      </div>
+      <div class="body">
+        <div class="samples" id="samples">
+          <button type="button" data-sample="quarterly_report_multipage.pdf" class="sample" data-zh="3 页跨页财务表">3-page financial report</button>
+          <button type="button" data-sample="lab_metrics_noisy.pdf" class="sample" data-zh="带噪音页脚实验表">Noisy lab metrics</button>
+          <button type="button" data-sample="poisoned_invoice.pdf" class="sample warn-btn" data-zh="含注入载荷发票">Poisoned invoice</button>
+          <label class="upload">
+            <input id="file" type="file" accept="application/pdf" hidden>
+            <span data-zh="↑ 上传本地 PDF">↑ Upload local PDF</span>
+          </label>
+        </div>
+        <div class="actions">
+          <button id="btnPreview" type="button" class="primary" data-zh="免费预览">Preview (Free)</button>
+          <button id="btnRescue" type="button" data-zh="请求全文救援（测 402）">Request Full Rescue</button>
+          <span id="status" class="status" role="status"></span>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" id="gatePanel" hidden>
+      <div class="bar">
+        <h2 data-zh="02 HTTP 402 双轨通行证">02 HTTP 402 · Dual-Rail Gate</h2>
+        <span class="badge warn" data-zh="需要通行证">ACCESS REQUIRED</span>
+      </div>
+      <div class="body rails">
+        <div class="rail">
+          <h3 data-zh="轨 A · 主人授权微任务">Rail A · Work-for-Access</h3>
+          <p class="note" data-zh="无需钱包与 Gas。必须先获主人一次性授权，完成 1 道金标题与 1 条公开清洗样本后换取 3 次信任凭证。">No wallet or gas needed. Requires explicit owner consent before solving one canary + one public record for 3 rescue credits.</p>
+          <label class="field">
+            <span data-zh="主人标识 (owner_id)">Owner ID</span>
+            <input id="ownerId" type="text" value="demo-owner" maxlength="80" spellcheck="false">
+          </label>
+          <label class="check">
+            <input id="consent" type="checkbox">
+            <span data-zh="我授权本演示使用 public-data-cleaning 范围（每日上限 10 次）。">I grant one-time consent for scope public-data-cleaning (max 10/day).</span>
+          </label>
+          <button id="btnWork" type="button" class="primary" data-zh="执行微任务换全文">Run Work-for-Access</button>
+        </div>
+        <div class="rail">
+          <h3 data-zh="轨 B · x402 v2 沙盒">Rail B · x402 v2 Sandbox</h3>
+          <p class="note" data-zh="标准 HTTP 402 PAYMENT-REQUIRED（Base USDC · 0.05）。本地演示仅使用服务端沙盒凭证，不涉及真钱与私钥。">Standard HTTP 402 PAYMENT-REQUIRED (Base USDC · 0.05). Local demo uses server-signed sandbox vouchers only — zero real funds.</p>
+          <pre id="x402Offer" class="code"></pre>
+          <button id="btnX402" type="button" data-zh="体验 x402 沙盒付款">Try x402 Sandbox</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" id="receiptPanel" hidden>
+      <div class="bar">
+        <h2 data-zh="03 凭证与安全告警">03 Receipt &amp; Safety Signals</h2>
+        <span id="grantBadge" class="badge"></span>
+      </div>
+      <div class="body">
+        <div id="receiptInfo" class="kv"></div>
+        <div id="injectionBox" class="alert" role="alert" hidden></div>
+        <div id="warningBox" class="notice" hidden></div>
+      </div>
+    </section>
+
+    <section class="panel" id="resultPanel" hidden>
+      <div class="bar">
+        <h2 data-zh="04 提取表格">04 Extracted Tables</h2>
+        <div class="bar-actions">
+          <button id="dlJson" type="button" data-zh="下载 JSON">Download JSON</button>
+          <button id="dlCsv" type="button" data-zh="下载 CSV">Download CSV</button>
+        </div>
+      </div>
+      <div class="body" id="tablesOut"></div>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    <span>Table-Rescue · Local Sandbox v0.1.0</span>
+    <span data-zh="零真钱 · 零私钥 · data_only: true">No real funds · No private keys · data_only: true</span>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "name": "table-rescue",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local PDF table rescue gateway with owner-consented work-for-access and x402 v2 sandbox rails.",
+  "bin": {
+    "table-rescue-agent": "bin/table-rescue-agent.mjs"
+  },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "samples": "python engine/make_samples.py",
+    "test": "node --test tests/gateway.test.mjs"
+  }
+}
