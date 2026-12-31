@@ -75,7 +75,11 @@ test('real stdio lifecycle, protocol errors and tool boundaries', { timeout: 300
   const p = await tool(a, { sample_name });
   assert.equal(p.tables[0].rows.length, 3);
   assert.equal(p.csv, '');
-  for (const args of [{}, { sample_name: '../package.json' }, { sample_name, pdf_base64 },
+  assert.deepEqual((await tool(a, {})).tables, p.tables);
+  assert.deepEqual(await tool(b, {}), {
+    status: 'authorization_required', accepted: ['access_receipt', 'owner_consent'], data_only: true,
+  });
+  for (const args of [{ sample_name: '' }, { sample_name: '../package.json' }, { sample_name, pdf_base64 },
     { pdf_base64: '!!!' }, { pdf_base64: 'YWJj' }, { pdf_base64: Buffer.alloc(5242881).toString('base64') }])
     await tool(a, args, true);
   await tool(b, { sample_name }, true);

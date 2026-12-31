@@ -1,12 +1,46 @@
 {
-  "name": "table-rescue",
-  "version": "0.1.0",
-  "private": true,
+  "name": "@aegonzhan/table-rescue",
+  "version": "1.0.0",
+  "description": "Extract tables from ruled PDFs, merge rows across pages and export JSON or CSV locally.",
+  "license": "MIT",
   "type": "module",
-  "description": "Local PDF table rescue gateway with owner-consented work-for-access and x402 v2 sandbox rails.",
-  "bin": {
-    "table-rescue-agent": "bin/table-rescue-agent.mjs"
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AegonZhan/Table-Rescue.git"
   },
+  "engines": {
+    "node": ">=24"
+  },
+  "mcpName": "io.github.aegonzhan/table-rescue",
+  "bin": {
+    "table-rescue-mcp": "mcp/server.mjs"
+  },
+  "files": [
+    "mcp/",
+    "src/",
+    "bin/",
+    "engine/",
+    "samples/",
+    "web/",
+    "requirements.txt",
+    "SKILL.md",
+    "llms.txt",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE",
+    "glama.json",
+    "server.json"
+  ],
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "ai-agent",
+    "pdf",
+    "table-extraction",
+    "csv",
+    "json"
+  ],
   "scripts": {
     "start": "node src/server.mjs",
     "samples": "node bin/project.mjs samples",
