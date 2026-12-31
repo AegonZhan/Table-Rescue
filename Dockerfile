@@ -1,5 +1,5 @@
 FROM node:24-slim
-LABEL io.modelcontextprotocol.server.name="io.github.aegonzhan/table-rescue"
+LABEL io.modelcontextprotocol.server.name="io.github.AegonZhan/table-rescue"
 
 WORKDIR /app
 

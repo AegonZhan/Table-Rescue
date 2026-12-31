@@ -1,6 +1,6 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.aegonzhan/table-rescue",
+  "name": "io.github.AegonZhan/table-rescue",
   "title": "Table-Rescue",
   "description": "Extract tables from ruled PDFs, merge rows across pages and export JSON or CSV locally.",
   "version": "1.0.0",
